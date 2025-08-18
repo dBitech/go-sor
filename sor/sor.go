@@ -1,44 +1,64 @@
 ﻿// Package sor provides functions to parse and generate SOR (Bellcore OTDR interchange format, Telcordia SR-4731) files.
+//
 // SOR files are used for OTDR test data storage and exchange in fiber optic network characterization.
+//
+// # Usage
+//
+// The primary entry point is Parse(io.Reader), which parses a SOR file from any stream (file, network, memory, etc):
+//
+//	f, err := os.Open("trace.sor")
+//	if err != nil { /* handle error */ }
+//	defer f.Close()
+//	sorFile, err := sor.Parse(f)
+//
+// For network sources (e.g. HTTP POST):
+//
+//	resp, err := http.Get(url)
+//	if err != nil { /* handle error */ }
+//	defer resp.Body.Close()
+//	sorFile, err := sor.Parse(resp.Body)
+//
+// ParseFile is a convenience wrapper for local files.
 package sor
 
 import (
-"bytes"
-"encoding/binary"
-"errors"
-"fmt"
-"io"
-"os"
-"strings"
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
 )
 
-// SORFile represents the parsed contents of a SOR file.
+// SORFile represents the parsed contents of a SOR (SR-4731) file.
+// It contains all standard and vendor-specific blocks.
 type SORFile struct {
-	Map               MapBlock
-	GeneralParams     *GeneralParams
-	SupplierParams    *SupplierParams
-	FixedParams       *FixedParams
-	KeyEvents         *KeyEventsBlock
-	DataPoints        *DataPointsBlock
-	ProprietaryBlocks []ProprietaryBlock
+	Map               MapBlock           // Map of all blocks in the file
+	GeneralParams     *GeneralParams     // General parameters block
+	SupplierParams    *SupplierParams    // Supplier parameters block
+	FixedParams       *FixedParams       // Fixed parameters block
+	KeyEvents         *KeyEventsBlock    // Key events block
+	DataPoints        *DataPointsBlock   // Data points block
+	ProprietaryBlocks []ProprietaryBlock // Vendor-specific blocks
 }
 
-// BlockInfo contains information about a specific block in the file
+// BlockInfo contains information about a specific block in the SOR file.
 type BlockInfo struct {
-	Identifier     string
-	RevisionNumber uint16
-	Size           int32
+	Identifier     string // Block identifier (e.g. "GenParams")
+	RevisionNumber uint16 // Block revision number
+	Size           int32  // Block size in bytes
 }
 
-// MapBlock acts as a map to the file's contents
+// MapBlock acts as a map to the file's contents, listing all blocks present.
 type MapBlock struct {
-	RevisionNumber uint16
-	BlockSize      int32
-	BlockCount     int16
-	BlockInfo      []BlockInfo
+	RevisionNumber uint16      // Map block revision
+	BlockSize      int32       // Map block size
+	BlockCount     int16       // Number of blocks
+	BlockInfo      []BlockInfo // Information about each block
 }
 
-// GeneralParams represents the General Parameters section
+// GeneralParams represents the General Parameters block of a SOR file.
 type GeneralParams struct {
 	LanguageCode        string
 	CableID             string
@@ -55,7 +75,7 @@ type GeneralParams struct {
 	Comment             string
 }
 
-// SupplierParams represents the Supplier Parameters section
+// SupplierParams represents the Supplier Parameters block of a SOR file.
 type SupplierParams struct {
 	SupplierName     string
 	OTDRMainframeID  string
@@ -66,7 +86,7 @@ type SupplierParams struct {
 	Other            string
 }
 
-// FixedParams represents the Fixed Parameters section
+// FixedParams represents the Fixed Parameters block of a SOR file.
 type FixedParams struct {
 	DateTimeStamp                 uint32
 	UnitsOfDistance               string
@@ -97,7 +117,7 @@ type FixedParams struct {
 	WindowCoordinate4             int32
 }
 
-// KeyEvent represents a single key event
+// KeyEvent represents a single key event in the KeyEvents block.
 type KeyEvent struct {
 	EventNumber           uint16
 	TimeOfTravel          int32
@@ -116,7 +136,7 @@ type KeyEvent struct {
 	Comments              string
 }
 
-// LastKeyEvent represents the final key event with different structure
+// LastKeyEvent represents the final key event with a different structure.
 type LastKeyEvent struct {
 	EventNumber              uint16
 	TimeOfTravel             int32
@@ -141,34 +161,39 @@ type LastKeyEvent struct {
 	OpticalReturnLossMarker2 int32
 }
 
-// KeyEventsBlock represents the key events section
+// KeyEventsBlock represents the KeyEvents block, containing all key events.
 type KeyEventsBlock struct {
 	NumberOfKeyEvents uint16
 	Events            []KeyEvent
 	LastEvent         LastKeyEvent
 }
 
-// DataPointsAtScaleFactor represents data points at a specific scale factor
+// DataPointsAtScaleFactor represents data points at a specific scale factor.
 type DataPointsAtScaleFactor struct {
 	NPoints     int32
 	ScaleFactor int16
 	Data        []uint16
 }
 
-// DataPointsBlock represents the data points section
+// DataPointsBlock represents the DataPoints block, containing all measured data.
 type DataPointsBlock struct {
 	NumberOfDataPoints          int32
 	TotalNumberScaleFactorsUsed int16
 	ScaleFactors                []DataPointsAtScaleFactor
 }
 
-// ProprietaryBlock represents vendor-specific data
+// ProprietaryBlock represents a vendor-specific (proprietary) block in the SOR file.
 type ProprietaryBlock struct {
 	Header string
 	Data   []byte
 }
 
 // Parse parses a SOR file from the given io.Reader.
+//
+// The caller is responsible for opening and closing the stream.
+// This allows parsing from files, network streams, or in-memory buffers.
+//
+// Returns a parsed SORFile or an error.
 func Parse(r io.Reader) (*SORFile, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
@@ -244,21 +269,25 @@ func Parse(r io.Reader) (*SORFile, error) {
 }
 
 // Generate writes the SOR file to the given io.Writer.
+// Not yet implemented.
 func (s *SORFile) Generate(w io.Writer) error {
 	// TODO: Implement SOR generation logic according to SR-4731 spec
 	return errors.New("SOR generation not implemented yet")
 }
 
-// ParseFile is a convenience function that opens a file and parses it as a SOR file.
+// ParseFile opens a file and parses it as a SOR file.
+//
+// This is a convenience wrapper around Parse. For most use cases, prefer Parse with your own io.Reader.
+// Returns a parsed SORFile or an error.
 func ParseFile(filename string) (*SORFile, error) {
-file, err := os.Open(filename)
-if err != nil {
-return nil, fmt.Errorf("failed to open file %s: %w", filename, err)
+	file, err := os.Open(filename)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open file %s: %w", filename, err)
+	}
+	defer file.Close()
+	return Parse(file)
 }
-defer file.Close()
 
-return Parse(file)
-}
 // parseMapBlock parses the map block of the SOR file
 func parseMapBlock(data []byte) (*MapBlock, error) {
 	if len(data) < 4 || string(data[:3]) != "Map" {
@@ -851,7 +880,7 @@ func (sf *SORFile) TimeToDistance(time int32) float64 {
 	return timeSeconds * speedOfLightInFiber
 }
 
-// Helper function to get actual wavelength in nm
+// GetWavelengthNm returns the actual wavelength in nanometers from the SOR file.
 func (sf *SORFile) GetWavelengthNm() int {
 	if sf.FixedParams == nil {
 		return 0
@@ -860,7 +889,7 @@ func (sf *SORFile) GetWavelengthNm() int {
 	return int(sf.FixedParams.ActualWavelength)
 }
 
-// Helper function to get front panel offset in meters
+// GetFrontPanelOffsetMeters returns the front panel offset in meters from the SOR file.
 func (sf *SORFile) GetFrontPanelOffsetMeters() float64 {
 	if sf.FixedParams == nil {
 		return 0
@@ -868,3 +897,53 @@ func (sf *SORFile) GetFrontPanelOffsetMeters() float64 {
 	return sf.TimeToDistance(sf.FixedParams.FrontPanelOffset)
 }
 
+// GetPulseWidthNs returns the pulse width in nanoseconds from the SOR file.
+func (sf *SORFile) GetPulseWidthNs() int {
+	if sf.FixedParams == nil || len(sf.FixedParams.PulseWidthsUsed) == 0 {
+		return 0
+	}
+	return int(sf.FixedParams.PulseWidthsUsed[0])
+}
+
+// GetNumberOfAverages returns the number of averages from the SOR file.
+func (sf *SORFile) GetNumberOfAverages() int {
+	if sf.FixedParams == nil {
+		return 0
+	}
+	return int(sf.FixedParams.NumberOfAverages)
+}
+
+// IndexToDistance converts a data point index to distance in meters.
+func (sf *SORFile) IndexToDistance(index int) float64 {
+	if sf.FixedParams == nil || sf.DataPoints == nil || len(sf.DataPoints.ScaleFactors) == 0 {
+		return 0
+	}
+
+	// Use the first scale factor data (highest resolution)
+	scaleFactorData := sf.DataPoints.ScaleFactors[0]
+
+	// Calculate total range in meters using key events if available
+	var totalRangeMeters float64
+
+	if sf.KeyEvents != nil {
+		// Use the last event to determine the span length
+		totalRangeMeters = sf.TimeToDistance(sf.KeyEvents.LastEvent.TimeOfTravel)
+	} else {
+		// Fallback to acquisition range parameters
+		totalRangeMeters = float64(sf.FixedParams.AcquisitionRangeDistance)
+		if totalRangeMeters == 0 {
+			// Another fallback using time to distance conversion
+			totalRangeMeters = sf.TimeToDistance(sf.FixedParams.AcquisitionRange)
+		}
+	}
+
+	// If we still don't have a valid range, return 0
+	if totalRangeMeters == 0 || len(scaleFactorData.Data) == 0 {
+		return 0
+	}
+
+	// Calculate distance per sample
+	distancePerSample := totalRangeMeters / float64(len(scaleFactorData.Data))
+
+	return float64(index) * distancePerSample
+}
